@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Send, Receive, Swap, Bridge, Features } from "./components/index.js";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    GLOBAL STYLES
@@ -682,11 +683,153 @@ function ConnectScreen({ onConnect, user }) {
 function DashboardTab() {
   const [copied, setCopied] = useState(false);
   const [sub,    setSub]    = useState("tokens");
+  const [showSend, setShowSend] = useState(false);
+  const [showReceive, setShowReceive] = useState(false);
+  const [showSwap, setShowSwap] = useState(false);
+  const [showBridge, setShowBridge] = useState(false);
+  const [notification, setNotification] = useState(null);
+  
+  // Dynamic state for balances and transactions
+  const [tokenBalances, setTokenBalances] = useState({
+    "ETH": "2.4817",
+    "USDC": "1,200",
+    "LINK": "84.50",
+    "UNI": "32.10",
+    "AAVE": "5.80",
+    "WBTC": "0.025"
+  });
+  
+  const [transactions, setTransactions] = useState([...TRANSACTIONS]);
+  const [portfolioValue, setPortfolioValue] = useState("₹7,94,904");
 
   function copyAddr() {
     navigator.clipboard?.writeText(WALLET_ADDR);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  }
+
+  function showNotification(message, type = "success") {
+    setNotification({ message, type });
+    setTimeout(() => setNotification(null), 3000);
+  }
+
+  function handleTransaction(transaction) {
+    console.log("Transaction completed:", transaction);
+    
+    // Update balances based on transaction type
+    if (transaction.type === "send") {
+      const currentBalance = parseFloat(tokenBalances[transaction.token]);
+      const newBalance = (currentBalance - parseFloat(transaction.amount)).toFixed(4);
+      
+      setTokenBalances(prev => ({
+        ...prev,
+        [transaction.token]: newBalance
+      }));
+      
+      // Add to transactions
+      const newTx = {
+        type: "out",
+        label: `Sent ${transaction.token}`,
+        sub: `to ${transaction.recipient.slice(0, 8)}…${transaction.recipient.slice(-6)}`,
+        amt: `-${transaction.amount}`,
+        unit: transaction.token,
+        time: "Just now",
+        hash: transaction.txHash.slice(0, 10) + "…"
+      };
+      setTransactions(prev => [newTx, ...prev.slice(0, 9)]);
+      
+      // Update portfolio value (mock calculation)
+      const oldValue = parseFloat(portfolioValue.replace(/[₹,]/g, ''));
+      const tokenValue = transaction.token === "ETH" 
+        ? parseFloat(transaction.amount) * 281740
+        : parseFloat(transaction.amount) * 84.5;
+      setPortfolioValue(`₹${(oldValue - tokenValue).toLocaleString('en-IN')}`);
+      
+      showNotification(`Successfully sent ${transaction.amount} ${transaction.token}!`, "success");
+      
+    } else if (transaction.type === "receive") {
+      const currentBalance = parseFloat(tokenBalances[transaction.token]);
+      const newBalance = (currentBalance + parseFloat(transaction.amount)).toFixed(4);
+      
+      setTokenBalances(prev => ({
+        ...prev,
+        [transaction.token]: newBalance
+      }));
+      
+      // Add to transactions
+      const newTx = {
+        type: "in",
+        label: `Received ${transaction.token}`,
+        sub: `from ${transaction.sender?.slice(0, 8)}…${transaction.sender?.slice(-6) || "Unknown"}`,
+        amt: `+${transaction.amount}`,
+        unit: transaction.token,
+        time: "Just now",
+        hash: transaction.txHash.slice(0, 10) + "…"
+      };
+      setTransactions(prev => [newTx, ...prev.slice(0, 9)]);
+      
+      // Update portfolio value
+      const oldValue = parseFloat(portfolioValue.replace(/[₹,]/g, ''));
+      const tokenValue = transaction.token === "ETH" 
+        ? parseFloat(transaction.amount) * 281740
+        : parseFloat(transaction.amount) * 84.5;
+      setPortfolioValue(`₹${(oldValue + tokenValue).toLocaleString('en-IN')}`);
+      
+      showNotification(`Successfully received ${transaction.amount} ${transaction.token}!`, "success");
+      
+    } else if (transaction.type === "swap") {
+      // Update from token balance
+      const fromBalance = parseFloat(tokenBalances[transaction.from]);
+      const newFromBalance = (fromBalance - parseFloat(transaction.fromAmount)).toFixed(4);
+      
+      // Update to token balance
+      const toBalance = parseFloat(tokenBalances[transaction.to]);
+      const newToBalance = (toBalance + parseFloat(transaction.toAmount)).toFixed(4);
+      
+      setTokenBalances(prev => ({
+        ...prev,
+        [transaction.from]: newFromBalance,
+        [transaction.to]: newToBalance
+      }));
+      
+      // Add swap transaction
+      const newTx = {
+        type: "out",
+        label: `${transaction.from} → ${transaction.to} Swap`,
+        sub: "Uniswap V3",
+        amt: `-${transaction.fromAmount}`,
+        unit: transaction.from,
+        time: "Just now",
+        hash: transaction.txHash.slice(0, 10) + "…"
+      };
+      setTransactions(prev => [newTx, ...prev.slice(0, 9)]);
+      
+      showNotification(`Successfully swapped ${transaction.fromAmount} ${transaction.from} for ${transaction.toAmount} ${transaction.to}!`, "success");
+      
+    } else if (transaction.type === "bridge") {
+      // For bridge, we reduce the balance (assets are in transit)
+      const currentBalance = parseFloat(tokenBalances[transaction.token]);
+      const newBalance = (currentBalance - parseFloat(transaction.amount)).toFixed(4);
+      
+      setTokenBalances(prev => ({
+        ...prev,
+        [transaction.token]: newBalance
+      }));
+      
+      // Add bridge transaction
+      const newTx = {
+        type: "out",
+        label: `Bridge to ${transaction.to}`,
+        sub: `LayerZero Protocol`,
+        amt: `-${transaction.amount}`,
+        unit: transaction.token,
+        time: "Just now",
+        hash: transaction.txHash.slice(0, 10) + "…"
+      };
+      setTransactions(prev => [newTx, ...prev.slice(0, 9)]);
+      
+      showNotification(`Bridge initiated! ${transaction.amount} ${transaction.token} will arrive at ${transaction.to} shortly.`, "success");
+    }
   }
 
   return (
@@ -721,11 +864,11 @@ function DashboardTab() {
               letterSpacing:"-.03em", lineHeight:1,
               background:"linear-gradient(135deg,#fff,rgba(0,229,255,.8))",
               WebkitBackgroundClip:"text", WebkitTextFillColor:"transparent" }}>
-              ₹7,94,904
+              {portfolioValue}
             </span>
           </div>
           <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap" }}>
-            <span style={{ fontFamily:"var(--mono)", fontSize:13, color:"var(--text2)" }}>2.4817 ETH</span>
+            <span style={{ fontFamily:"var(--mono)", fontSize:13, color:"var(--text2)" }}>{tokenBalances["ETH"]} ETH</span>
             <span className="pill pill-green">↑ +4.32% today</span>
             <span style={{ fontFamily:"var(--mono)", fontSize:10, color:"var(--text3)" }}>+₹32,891</span>
           </div>
@@ -752,12 +895,12 @@ function DashboardTab() {
       {/* ── Action buttons ── */}
       <div style={{ display:"flex", gap:10 }}>
         {[
-          { label:"SEND",    icon:"↑", color:"var(--red)"    },
-          { label:"RECEIVE", icon:"↓", color:"var(--green)"  },
-          { label:"SWAP",    icon:"⇄", color:"var(--accent)" },
-          { label:"BRIDGE",  icon:"⊕", color:"var(--gold)"   },
+          { label:"SEND",    icon:"↑", color:"var(--red)",    action: () => setShowSend(true) },
+          { label:"RECEIVE", icon:"↓", color:"var(--green)",  action: () => setShowReceive(true) },
+          { label:"SWAP",    icon:"⇄", color:"var(--accent)", action: () => setShowSwap(true) },
+          { label:"BRIDGE",  icon:"⊕", color:"var(--gold)",   action: () => setShowBridge(true) },
         ].map(b => (
-          <button key={b.label} className="btn btn-action" style={{ color:b.color }}>
+          <button key={b.label} className="btn btn-action" onClick={b.action} style={{ color:b.color }}>
             <span style={{ fontSize:18, fontWeight:700 }}>{b.icon}</span>
             <span style={{ fontFamily:"var(--mono)", fontSize:9, letterSpacing:".12em", fontWeight:500 }}>{b.label}</span>
           </button>
@@ -776,7 +919,13 @@ function DashboardTab() {
 
         {sub === "tokens" && (
           <div>
-            {TOKENS.map((t, i) => (
+            {TOKENS.map((t, i) => {
+              const balance = tokenBalances[t.symbol] || "0";
+              const value = t.symbol === "ETH" 
+                ? `₹${(parseFloat(balance || 0) * 281740).toLocaleString('en-IN')}`
+                : `₹${(parseFloat(balance || 0) * 84.5).toLocaleString('en-IN')}`;
+              
+              return (
               <div key={t.symbol} className="token-row"
                 style={{ borderBottom: i < TOKENS.length - 1 ? "1px solid var(--border)" : "none" }}>
                 <div style={{ width:36, height:36, borderRadius:"50%", flexShrink:0,
@@ -789,11 +938,11 @@ function DashboardTab() {
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ display:"flex", justifyContent:"space-between", marginBottom:2 }}>
                     <span style={{ fontFamily:"var(--sans)", fontSize:14, fontWeight:600 }}>{t.symbol}</span>
-                    <span style={{ fontFamily:"var(--mono)", fontSize:13, fontWeight:500 }}>{t.val}</span>
+                    <span style={{ fontFamily:"var(--mono)", fontSize:13, fontWeight:500 }}>{value}</span>
                   </div>
                   <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
                     <span style={{ fontFamily:"var(--mono)", fontSize:10, color:"var(--text2)" }}>
-                      {t.name} · {t.bal}
+                      {t.name} · {balance}
                     </span>
                     <div style={{ display:"flex", alignItems:"center", gap:8 }}>
                       <Sparkline data={t.spark} color={t.color}/>
@@ -804,13 +953,13 @@ function DashboardTab() {
                   </div>
                 </div>
               </div>
-            ))}
+            )})}
           </div>
         )}
 
         {sub === "activity" && (
           <div>
-            {TRANSACTIONS.map((tx, i) => (
+            {transactions.map((tx, i) => (
               <div key={i} className="tx-row">
                 <div style={{ width:36, height:36, borderRadius:"50%", flexShrink:0,
                   display:"flex", alignItems:"center", justifyContent:"center",
@@ -837,6 +986,73 @@ function DashboardTab() {
           </div>
         )}
       </div>
+
+      {/* Send Modal */}
+      {showSend && (
+        <Send 
+          onClose={() => setShowSend(false)} 
+          onTransactionComplete={handleTransaction}
+        />
+      )}
+
+      {/* Receive Modal */}
+      {showReceive && (
+        <Receive 
+          onClose={() => setShowReceive(false)} 
+          onTransactionComplete={handleTransaction}
+        />
+      )}
+
+      {/* Swap Modal */}
+      {showSwap && (
+        <Swap 
+          onClose={() => setShowSwap(false)} 
+          onTransactionComplete={handleTransaction}
+        />
+      )}
+
+      {/* Bridge Modal */}
+      {showBridge && (
+        <Bridge 
+          onClose={() => setShowBridge(false)} 
+          onTransactionComplete={handleTransaction}
+        />
+      )}
+
+      {/* Success Notification */}
+      {notification && (
+        <div style={{
+          position: "fixed",
+          top: 20,
+          right: 20,
+          padding: "12px 16px",
+          background: notification.type === "success" 
+            ? "rgba(0,255,136,0.1)" 
+            : "rgba(255,64,96,0.1)",
+          border: `1px solid ${
+            notification.type === "success" 
+              ? "rgba(0,255,136,0.3)" 
+              : "rgba(255,64,96,0.3)"
+          }`,
+          borderRadius: 8,
+          color: notification.type === "success" ? "var(--green)" : "var(--red)",
+          fontSize: 12,
+          fontWeight: 500,
+          fontFamily: "var(--mono)",
+          zIndex: 10000,
+          animation: "fadeUp 0.3s cubic-bezier(.16,1,.3,1)",
+          boxShadow: `0 4px 12px ${
+            notification.type === "success" 
+              ? "rgba(0,255,136,0.2)" 
+              : "rgba(255,64,96,0.2)"
+          }`
+        }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span>{notification.type === "success" ? "✓" : "⚠"}</span>
+            <span>{notification.message}</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1299,6 +1515,12 @@ const NAV_ITEMS = [
     id:"lifecycle", label:"LIFECYCLE",
     icon: <path d="M1.5 7h11M9 4l3 3-3 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/>,
   },
+  {
+    id:"features", label:"FEATURES",
+    icon: <><rect x="2" y="2" width="10" height="10" rx="2" stroke="currentColor" strokeWidth="1.3"/>
+            <path d="M5 5h4M5 7h2" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round"/>
+            <circle cx="8" cy="8" r="1" fill="currentColor"/></>,
+  },
 ];
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -1331,23 +1553,20 @@ export default function App() {
           <div style={{ position:"sticky", top:0, zIndex:100,
             background:"rgba(5,5,8,.88)", backdropFilter:"blur(20px)",
             borderBottom:"1px solid var(--border)" }}>
-            <div style={{ maxWidth:480, margin:"0 auto", padding:"12px 16px",
-              display:"flex", alignItems:"center", justifyContent:"space-between" }}>
-              <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-                <div style={{ width:28, height:28, borderRadius:8,
-                  background:"linear-gradient(135deg,rgba(0,229,255,.2),rgba(123,97,255,.2))",
-                  border:"1px solid rgba(0,229,255,.2)",
-                  display:"flex", alignItems:"center", justifyContent:"center" }}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-                    <circle cx="12" cy="12" r="4" fill="var(--accent)" opacity=".9"/>
-                    <path d="M12 2L22 7V17L12 22L2 17V7Z" stroke="var(--accent)" strokeWidth="1" fill="none" opacity=".4"/>
-                  </svg>
+            <div style={{maxWidth:480,margin:"0 auto",padding:"12px 16px",
+                display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+                <div style={{display:"flex",alignItems:"center",gap:10}}>
+                  <div style={{width:28,height:28,borderRadius:8,
+                    background:"linear-gradient(135deg,var(--primary-light),var(--accent))",
+                    border:"1px solid var(--border2)",display:"flex",alignItems:"center",justifyContent:"center"}}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                      <circle cx="12" cy="12" r="4" fill="var(--primary)" opacity="0.9"/>
+                      <path d="M12 2L22 7V17L12 22L2 17V7Z" stroke="var(--primary)" strokeWidth="1" fill="none" opacity="0.4"/>
+                    </svg>
+                  </div>
+                  <span style={{fontFamily:"var(--display)",fontWeight:700,fontSize:15,letterSpacing:"-0.01em"}}>EtherVault</span>
+                  <span className="pill pill-purple" style={{fontSize:8}}>V2</span>
                 </div>
-                <span style={{ fontFamily:"var(--sans)", fontWeight:700, fontSize:15, letterSpacing:"-.01em" }}>
-                  EtherVault
-                </span>
-                <span className="pill pill-cyan" style={{ fontSize:8 }}>V2</span>
-
                 {user && (
                   <div style={{ display:"flex", alignItems:"center", gap:6, marginLeft:4,
                     padding:"3px 10px", borderRadius:100,
@@ -1387,6 +1606,7 @@ export default function App() {
             {tab === "consensus" && <ConsensusTab key="c"/>}
             {tab === "contract"  && <ContractTab  key="co"/>}
             {tab === "lifecycle" && <LifecycleTab key="l"/>}
+            {tab === "features" && <Features key="f"/>}
           </div>
 
           {/* ── Bottom nav ── */}
